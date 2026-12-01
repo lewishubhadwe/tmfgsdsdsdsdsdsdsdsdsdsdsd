@@ -92,8 +92,8 @@ def build_client(token):
                 return False
 
     SPAM_LINE = "{target}                      𝐂ʜᴜᴘ 𝐓ᴍᴋᴄ     {flag}"
-    SPAM_COPIES = 4          # line once + 3 more
-    SPAM_GAP = "\\n" * 16    # 15 blank lines = line + 15 empties before next
+    SPAM_COPIES = 4
+    SPAM_GAP = "\\n" * 16
 
     async def run_spam1(guild_id, channel_id, target, stop_event):
         channel = client.get_channel(channel_id)
@@ -117,6 +117,16 @@ def build_client(token):
         msg = await ctx.reply("🏓 PING...")
         latency = round((time.time() - start) * 1000)
         await msg.edit(content=f"🏓 PONG\\nBot Latency: {latency}ms\\nStatus: ONLINE")
+
+    @client.command(name="uptime")
+    async def uptime_prefix(ctx):
+        if ctx.author.id != OWNER_ID:
+            return
+        up = int(time.time() - START_TIME)
+        h, r = divmod(up, 3600)
+        m, s = divmod(r, 60)
+        await ctx.reply(f"⏱ **UPTIME**\\n**» Time Online:** `{h}h {m}m {s}s`\\n"
+                        f"**» Started:** `{datetime.fromtimestamp(START_TIME).strftime('%Y-%m-%d %H:%M:%S')}`")
 
     @client.command(name="spam1")
     async def spam1(ctx, *, target: str = None):
@@ -143,6 +153,19 @@ def build_client(token):
         ev.set()
         await ctx.reply("⚡ **SPAM1 TERMINATED**")
 
+    @client.command(name="stopall")
+    async def stopall(ctx):
+        if ctx.author.id != OWNER_ID:
+            return
+        killed = 0
+        for key in list(running_loops.keys()):
+            gid, _cid, _name = key
+            if gid == ctx.guild.id:
+                running_loops[key].set()
+                running_loops.pop(key, None)
+                killed += 1
+        await ctx.reply(f"⚡ **STOPALL** — terminated {killed} loop(s).")
+
     @tree.command(name="uptime", description="Bot uptime")
     async def uptime(interaction: discord.Interaction):
         up = int(time.time() - START_TIME)
@@ -164,17 +187,32 @@ def build_client(token):
 
     return client
 
+async def run_one(token, idx):
+    c = build_client(token)
+    while True:
+        try:
+            await c.start(token)
+        except discord.HTTPException as e:
+            if e.status == 429:
+                wait = 60
+                try:
+                    wait = int(e.response.headers.get("Retry-After", 60))
+                except Exception:
+                    pass
+                print(f"[UNIT {idx+1}] 429 at login, waiting {wait}s")
+                await asyncio.sleep(wait + 5)
+                continue
+            print(f"[UNIT {idx+1}] fatal: {e}")
+            return
+        except Exception as e:
+            print(f"[UNIT {idx+1}] fatal: {e}")
+            return
+
 async def main():
     print("[SYSTEM] DEPLOYING DISCORD UNITS...")
-    clients = []
-    for i, token in enumerate(BOT_TOKENS):
-        try:
-            c = build_client(token)
-            clients.append(c)
-            asyncio.create_task(c.start(token))
-            print(f"[UNIT {i+1}] STARTED")
-        except Exception as e:
-            print(f"[UNIT {i+1} FAILED] {e}")
+    for i, t in enumerate(BOT_TOKENS):
+        asyncio.create_task(run_one(t, i))
+        print(f"[UNIT {i+1}] STARTED")
     print("[SYSTEM] ALL UNITS RUNNING. WAITING...")
     await asyncio.Event().wait()
 
